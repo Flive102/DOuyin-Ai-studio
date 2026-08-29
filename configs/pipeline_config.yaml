@@ -1,0 +1,131 @@
+# ==============================================================================
+# DOUYIN AI MULTIMODAL VIDEO STUDIO — CENTRALIZED CONFIGURATION SCHEMA (PHA 10)
+# ==============================================================================
+
+version: "1.0.0"
+environment: "production"
+
+# ------------------------------------------------------------------------------
+# 1. HARDWARE & INFERENCE ACCELERATION ENGINE (PHA 4)
+# ------------------------------------------------------------------------------
+inference:
+  device: "CPU"
+  framework: "openvino"  # Options: "openvino", "onnx", "pytorch"
+  precision: "INT8"      # Options: "INT8", "FP32", "FP16"
+  model_path: "models/yolov8n-pose_openvino_int8"
+  input_image_size: 320
+  conf_threshold: 0.35
+  iou_threshold: 0.45
+  num_threads: 4
+
+# ------------------------------------------------------------------------------
+# 2. 3D FACE POSE ESTIMATION & PERSPECTIVE WARPING (PHA 1)
+# ------------------------------------------------------------------------------
+face_pose_3d:
+  cascade_strategy: "facemesh_first"  # Options: "facemesh_first", "yolo_only"
+  mask_path: "mask.png"
+  scale_multiplier: 1.05
+  y_offset: -0.15
+  alpha_blending: "fast_uint16"
+  min_detection_confidence: 0.5
+  min_tracking_confidence: 0.5
+
+# ------------------------------------------------------------------------------
+# 3. CINEMATIC AUTO-DIRECTOR & 4D KALMAN FILTER GIMBAL (PHA 2)
+# ------------------------------------------------------------------------------
+smart_camera:
+  target_aspect_ratio: "9:16"  # Options: "9:16", "1:1", "16:9"
+  target_width: 720
+  target_height: 1280
+  kalman_process_noise: 0.003
+  kalman_measurement_noise: 0.05
+  easing_factor: 0.12
+  deadzone_threshold_ratio: 0.08
+  even_dimension_enforce: true
+
+# ------------------------------------------------------------------------------
+# 4. SUBJECT LOCK & THUMBNAIL SELECTOR (PHA 3)
+# ------------------------------------------------------------------------------
+subject_tracking:
+  weights:
+    area_ratio: 0.40
+    center_proximity: 0.30
+    temporal_continuity: 0.30
+  max_lost_frames: 15
+  thumbnail:
+    min_sharpness: 35.0
+    rule_of_thirds_weight: 0.30
+    save_format: "jpg"
+    quality: 95
+
+# ------------------------------------------------------------------------------
+# 5. AI VIDEO QUALITY GATE & CONTENT FILTER (PHA 5)
+# ------------------------------------------------------------------------------
+quality_gate:
+  enabled: true
+  min_sharpness_laplacian: 30.0
+  brightness_range_hsv: [40.0, 220.0]
+  min_person_area_ratio: 0.05
+  max_person_area_ratio: 0.90
+  duration_range_seconds: [5.0, 20.0]
+  min_motion_dynamics: 0.02
+  auto_reject_garbage: true
+
+# ------------------------------------------------------------------------------
+# 6. POSE-TRIGGERED VISUAL EFFECTS (PHA 6)
+# ------------------------------------------------------------------------------
+visual_effects:
+  enabled: true
+  velocity_peak_multiplier: 2.2
+  cooldown_frames: 12
+  flash:
+    intensity: 0.35
+    decay_rate: 0.85
+  radial_glow:
+    intensity: 0.40
+    color: [255, 200, 50]  # BGR
+  kinetic_zoom:
+    scale_factor: 1.18
+    smoothing_frames: 5
+
+# ------------------------------------------------------------------------------
+# 7. MULTIMODAL BEAT-SYNC & SPEED RAMPING (PHA 7)
+# ------------------------------------------------------------------------------
+beat_sync:
+  enabled: true
+  sample_rate: 22050
+  stft_n_fft: 1024
+  stft_hop_length: 512
+  tempo_search_range_bpm: [70.0, 190.0]
+  speed_ramping:
+    slowmo_factor: 0.55
+    fastdrop_factor: 1.75
+    bezier_easing: "ease-in-out"
+  viral_hook:
+    window_seconds: [1.0, 4.0]
+    min_energy_threshold: 15.0
+
+# ------------------------------------------------------------------------------
+# 8. MLOPS VIDEO FEATURE STORE & DATABASE (PHA 7 & 8)
+# ------------------------------------------------------------------------------
+feature_store:
+  db_path: "pipeline_intelligence.db"
+  journal_mode: "WAL"
+  synchronous: "NORMAL"
+  busy_timeout_ms: 5000
+  cache_size: -64000  # 64MB Cache
+  phash:
+    dct_size: 32
+    low_freq_matrix_size: 8
+    hamming_duplicate_threshold: 5
+
+# ------------------------------------------------------------------------------
+# 9. OUTPUT ENCODING & EXPORT
+# ------------------------------------------------------------------------------
+encoding:
+  video_codec: "libx264"
+  crf: 17
+  preset: "faster"
+  audio_codec: "aac"
+  audio_bitrate: "192k"
+  metadata_device: "Apple iPhone 14 Pro Max"

@@ -1,0 +1,35 @@
+version: '3.8'
+
+services:
+  # Dịch vụ 1: Streamlit Interactive Web AI Studio (Port 8501)
+  web-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: douyin_ai_web_studio
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./1_Input_Raw:/app/1_Input_Raw
+      - ./2_Output_Finished:/app/2_Output_Finished
+      - ./pipeline_intelligence.db:/app/pipeline_intelligence.db
+      - ./configs:/app/configs
+    environment:
+      - DOUYIN_ENV=production
+      - DOUYIN_DB_PATH=pipeline_intelligence.db
+    restart: unless-stopped
+
+  # Dịch vụ 2: Headless Video Batch Rendering Worker (CLI Runner)
+  pipeline-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: douyin_ai_pipeline_worker
+    volumes:
+      - ./1_Input_Raw:/app/1_Input_Raw
+      - ./2_Output_Finished:/app/2_Output_Finished
+      - ./pipeline_intelligence.db:/app/pipeline_intelligence.db
+      - ./configs:/app/configs
+    command: ["python", "tracker.py"]
+    profiles:
+      - cli

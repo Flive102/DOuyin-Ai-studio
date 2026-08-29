@@ -1,0 +1,210 @@
+================================================================================
+                    TÀI LIỆU NỀN TẢNG DỰ ÁN (PROJECT FOUNDATION)
+         HỆ THỐNG TỰ ĐỘNG CÀO DOUYIN & BIÊN TẬP LÁCH BẢN QUYỀN BẰNG AI
+                     (DOUYIN TO AI VIDEO PROCESSING PIPELINE)
+================================================================================
+Phiên bản: 3.0 (Cốt lõi tinh gọn: Douyin Scraper + AI Tracker Engine)
+Ngày cập nhật: 2026-08-24
+Mục đích: Bản đặc tả kỹ thuật, cấu trúc thư mục tinh gọn, luồng hoạt động chính
+          chạy qua `master_run.py` / `master_run.sh` và nền tảng phát triển tiếp.
+
+--------------------------------------------------------------------------------
+MỤC LỤC
+--------------------------------------------------------------------------------
+1. TỔNG QUAN DỰ ÁN CỐT LÕI (CORE PROJECT OVERVIEW)
+2. CẤU TRÚC THƯ MỤC CHUẨN (LEAN REPOSITORY STRUCTURE)
+3. CHI TIẾT 2 MODULE CỐT LÕI (CORE ENGINES SPECIFICATION)
+   3.1. Module 1: Cào & Tải video Douyin thông minh (douyin_scraper.py)
+   3.2. Module 2: AI Computer Vision Tracking & Lách bản quyền (tracker.py)
+   3.3. Module Điều phối trung tâm (master_run.py & master_run.sh)
+4. SƠ ĐỒ WORKFLOW & QUY TRÌNH CHẠY CHÍNH (MASTER PIPELINE FLOW)
+5. PHÂN TÍCH CHUYÊN SÂU CÁC KỸ THUẬT LÁCH BẢN QUYỀN (BYPASS TECHNIQUES)
+6. QUẢN LÝ DỮ LIỆU, COOKIES & ASSETS (DATA PERSISTENCE & ASSETS)
+7. ĐỀ XUẤT NÂNG CẤP & LỘ TRÌNH PHÁT TRIỂN (FOUNDATION ROADMAP)
+
+================================================================================
+1. TỔNG QUAN DỰ ÁN CỐT LÕI (CORE PROJECT OVERVIEW)
+================================================================================
+Dự án tập trung 100% vào chu trình xử lý video cốt lõi tự động:
+
+   [Douyin Channels] ──> [Smart Ingestion] ──> [AI YOLO Tracking & Masking] ──> [Thành phẩm TikTok_Output]
+
+- Mục tiêu:
+  1. Tự động thu thập video Douyin chất lượng cao từ danh sách kênh mục tiêu với
+     cơ chế xoay vòng, lọc trùng tức thì và đóng băng kênh hết clip.
+  2. Sử dụng mô hình AI Computer Vision (YOLOv8 Pose Keypoints) để bám chuyển động
+     chủ thể, tự động zoom/crop nhịp điệu (Camera Bass-Pump), nhận diện khuôn mặt
+     và dán mặt nạ che danh tính.
+  3. Can thiệp sâu vào điểm ảnh, không gian màu, tốc độ dạng sóng hình sin, unsharp,
+     micro-noise và metadata nhằm phá vỡ toàn bộ chữ ký thuật toán quét video.
+- Điểm kích hoạt duy nhất: `python master_run.py` (Mọi OS) hoặc `./master_run.sh` (macOS/Linux).
+
+================================================================================
+2. CẤU TRÚC THƯ MỤC CHUẨN (LEAN REPOSITORY STRUCTURE)
+================================================================================
+.
+├── 1_Input_Raw/               # Thư mục chứa video gốc vừa tải từ Douyin về
+├── TikTok_Output/             # Thư mục xuất video thành phẩm siêu nét đã qua AI
+├── logs/                      # Log runtime của công cụ cào f2
+│
+├── master_run.py              # Script điều phối chính (Cross-platform Python)
+├── master_run.sh              # Script điều phối chính (Bash script)
+├── douyin_scraper.py          # Module 1: Cào Douyin xoay vòng kênh + đóng băng 7 ngày
+├── tracker.py                 # Module 2: Lõi AI YOLOv8 Pose + Dán mặt nạ + Lách bản quyền
+│
+├── yolov8n-pose.pt            # Trọng số mô hình AI YOLOv8 Pose Estimation (Keypoints)
+├── mask.png                   # Asset: Mặt nạ trong suốt dán lên khuôn mặt nhân vật
+├── logo.gif                   # Asset: Logo động chèn ở góc video
+├── logo_channel.png           # Asset: Ảnh bìa shield 3 khung hình đầu
+│
+├── channels.txt               # Danh sách URL các kênh Douyin mục tiêu
+├── channel_cooldowns.json     # Danh sách kênh Douyin chạm đáy (đóng băng 7 ngày)
+├── download_history.txt       # Lịch sử tên video đã tải (chống trùng lặp O(1))
+├── last_index.txt             # Lưu vị trí kênh đang xử lý gần nhất (xoay vòng)
+├── douyin_cookie.txt          # Cookie xác thực cào Douyin (Netscape format)
+├── douyin_cookies.json        # Cookie Douyin dạng JSON
+├── douyin_users.db            # SQLite database lưu thông tin profile người dùng Douyin
+├── automation_log.txt         # Tệp nhật ký ghi nhận toàn bộ lịch sử chạy của hệ thống
+└── PROJECT_FOUNDATION_DOCUMENT.txt # Bản đặc tả kỹ thuật nền tảng dự án
+
+================================================================================
+3. CHI TIẾT 2 MODULE CỐT LÕI (CORE ENGINES SPECIFICATION)
+================================================================================
+
+--------------------------------------------------------------------------------
+3.1. MODULE 1: CÀO & TẢI VIDEO DOUYIN THÔNG MINH (douyin_scraper.py)
+--------------------------------------------------------------------------------
+- Đầu vào: `channels.txt`, `douyin_cookie.txt`, `last_index.txt`, `channel_cooldowns.json`.
+- Cơ chế vận hành:
+  1. Round-Robin State: Đọc chỉ số kênh từ `last_index.txt`, chạy xoay vòng không bỏ sót.
+  2. Smart Cooldown (Đóng băng 7 ngày): Khi kênh chỉ trả về ít video hơn yêu cầu hoặc hết video mới, hệ thống tự động lưu vào `channel_cooldowns.json` và bỏ qua siêu tốc trong 7 ngày tới. Khi đủ 7 ngày, kênh được tự động ân xá để quét tiếp.
+  3. Single Clip Rescue: Mỗi kênh chỉ lấy đúng 1 video mới nhất chưa có trong `download_history.txt` rồi chuyển kênh ngay lập tức, đảm bảo nguồn nội dung luôn phong phú, không bị dồn 1 kênh.
+  4. Dynamic Depth: Bắt đầu đào ở `START_DEPTH = 10`, nếu gặp toàn video cũ sẽ tăng dần độ sâu (+5) cho đến `MAX_DEPTH = 100`.
+  5. Parse Cookie Netscape: Tự động trích xuất chuỗi cookie `-k` cho CLI `f2`.
+- Đầu ra: File video sạch lưu trong thư mục `1_Input_Raw/`.
+
+--------------------------------------------------------------------------------
+3.2. MODULE 2: AI VISION TRACKING & BIÊN TẬP LÁCH BẢN QUYỀN (tracker.py)
+--------------------------------------------------------------------------------
+- Lõi AI: `yolov8n-pose.pt` (kích thước đầu vào imgsz=320, nhảy khung hình YOLO_INTERVAL=3, dùng tracker bytetrack).
+- Cơ chế vận hành:
+  1. Tự động kiểm tra & sửa lỗi video hỏng (`validate_and_repair`): Quét container MP4 qua ffprobe, nếu dính lỗi thiếu moov atom thì tự remux khôi phục bằng FFmpeg `-movflags faststart`.
+  2. Tracking cơ thể thông minh:
+     - Trích xuất 17 điểm khớp xương (Keypoints).
+     - Tính toán tâm cơ thể dựa trên trọng tâm vai (Shoulders) và hông (Hips).
+     - Bộ lọc mượt hàm mũ (Exponential Smoothing `* 0.05`) loại bỏ rung lắc khung hình.
+  3. Nhận diện & Dán Mặt Nạ AI (`mask.png`):
+     - Xác định tâm và độ rộng khuôn mặt dựa trên các điểm mắt/mũi/tai.
+     - Tự động resize mặt nạ theo độ rộng mặt và hòa trộn mượt mà qua kênh Alpha (Transparency blending).
+  4. Camera Bass-Pump & Dynamic Zoom:
+     - Base Zoom 1.75x kết hợp nhịp thở Breathing Zoom (0.05 sin).
+     - Mỗi chu kỳ 2 giây (theo TARGET_FPS=38), camera nhấp nhô zoom ra 1.25x tạo nhịp điệu cuốn hút (Bass-pump effect).
+     - Nội suy phóng to bằng `cv2.INTER_LANCZOS4` giữ độ sắc nét tối đa.
+  5. Tổ hợp hiệu ứng lách bản quyền:
+     - Sensual Slow-Motion: Vận tốc biến thiên hình sin ($v(t) = 0.85 + 0.03 \sin(t / 15.0)$).
+     - Lật gương khung hình (Horizontal flip).
+     - LAB Color Space + CLAHE (clipLimit=2.5, tileGridSize=(8,8)) tăng độ nổi chi tiết vi mô.
+     - Color grade Douyin Pink (+Red 12, +Blue 4), Glow mịn.
+     - Fake Canvas Background: Nền ngoài mờ Gaussian Blur (45x45), video chính đặt giữa sắc nét.
+     - Chèn Logo GIF động (`logo.gif`), Watermark chữ, và Micro-noise ngẫu nhiên.
+  6. Xuất FFmpeg siêu nét:
+     - Chuẩn 38 FPS cực mượt, bộ lọc Unsharp `3:3:0.7`, gamma/saturation boost.
+     - Ép CRF 17, Preset medium.
+     - Gán siêu dữ liệu giả lập Apple iPhone 14 Pro Max (iOS 17.0).
+- Đầu ra: File video thành phẩm `FINAL_xxxx.mp4` trong `TikTok_Output/`.
+
+--------------------------------------------------------------------------------
+3.3. MODULE ĐIỀU PHỐI TRUNG TÂM (master_run.py & master_run.sh)
+--------------------------------------------------------------------------------
+- `master_run.py`: Tương thích 100% Windows, macOS, Linux. Tự động tìm Python Runtime, gọi lần lượt 2 bước và ghi log ra `automation_log.txt`.
+- `master_run.sh`: Dành riêng cho môi trường Linux/macOS.
+
+================================================================================
+4. SƠ ĐỒ WORKFLOW & QUY TRÌNH CHẠY CHÍNH (MASTER PIPELINE FLOW)
+================================================================================
+
+[channels.txt] (Danh sách link kênh Douyin)
+      │
+      ▼
+┌──────────────────────────────────────────────────────────┐
+│  BƯỚC 1: CÀO VIDEO DOUYIN (douyin_scraper.py)            │
+│  - Kiểm tra Cooldown 7 ngày [channel_cooldowns.json]     │
+│  - Xoay vòng kênh bắt đầu từ [last_index.txt]            │
+│  - Tải clip mới qua công cụ f2                           │
+│  - Lọc trùng O(1) qua [download_history.txt]             │
+│  - Chốt đúng 1 clip mới / kênh -> lưu vào [1_Input_Raw/] │
+└──────────────────────────────────────────────────────────┘
+      │
+      ▼
+┌──────────────────────────────────────────────────────────┐
+│  BƯỚC 2: AI TRACKING & BIÊN TẬP LÁCH BẢN QUYỀN           │
+│         (tracker.py)                                     │
+│  - Tự động sửa lỗi moov atom container                   │
+│  - YOLOv8 Pose: Bám vai & hông theo dõi tâm cơ thể       │
+│  - YOLOv8 Face: Nhận diện mặt & dán [mask.png]           │
+│  - Hiệu ứng: Camera Bass-pump, Slow-mo sin, Lật gương    │
+│  - Màu sắc: LAB + CLAHE nét sâu, Pink tone, Fake canvas  │
+│  - Chèn [logo.gif], Watermark, Micro-noise               │
+│  - Đóng gói FFmpeg: 38 FPS, Unsharp, Metadata iPhone     │
+│  - Lưu video thành phẩm vào [TikTok_Output/]             │
+└──────────────────────────────────────────────────────────┘
+      │
+      ▼
+[THÀNH PHẨM SẴN SÀNG TRONG THƯ MỤC TikTok_Output/ & GHI LOG automation_log.txt]
+
+================================================================================
+5. PHÂN TÍCH CHUYÊN SÂU CÁC KỸ THUẬT LÁCH BẢN QUYỀN
+================================================================================
+1. Lệch trục thời gian (Temporal Sinusoidal Warp):
+   Vận tốc phát video biến đổi liên tục theo sóng hình sin, triệt tiêu khả năng so khớp mốc thời gian cố định (Fixed-interval Keyframe matching).
+
+2. Camera Bass-Pump & Nhịp thở (Dynamic Spatial Framing):
+   Phóng to / thu nhỏ liên tục (1.75x $\rightarrow$ 1.25x $\rightarrow$ 1.75x) khiến tỉ lệ và vị trí điểm ảnh trên mọi khung hình liên tục thay đổi.
+
+3. Tái cấu trúc không gian màu & Nét sâu (LAB + CLAHE + Pink Grading):
+   Thay đổi toàn diện biểu đồ phân bố màu sắc (Histogram), làm sắc nét cục bộ từng chi tiết vi mô mà không làm vỡ hình ảnh.
+
+4. Fake Canvas & Làm mờ biên (Boundary Blurring):
+   Nền mờ Gaussian làm thay đổi hoàn toàn khung viền biên ngoài của video.
+
+5. Vi nhiễu hạt ngẫu nhiên (Micro-Noise):
+   Ép bộ nén H.264 phải tính toán lại toàn bộ vector chuyển động (Motion Estimation).
+
+6. Dán mặt nạ AI (Facial Privacy Masking):
+   Che khuất toàn bộ đặc trưng nhận diện khuôn mặt của người sáng tạo nội dung gốc.
+
+7. Giả lập phần cứng Apple (Device Spoofing):
+   Gán nhãn thiết bị quay iPhone 14 Pro Max, iOS 17.0, timestamp thời gian thực.
+
+================================================================================
+6. QUẢN LÝ DỮ LIỆU, COOKIES & ASSETS
+================================================================================
+- Trọng số AI: `yolov8n-pose.pt` (6.8 MB).
+- Assets đồ họa: `mask.png`, `logo.gif`, `logo_channel.png`.
+- Tệp trạng thái:
+  * `channels.txt`: Chứa danh sách URL kênh Douyin.
+  * `channel_cooldowns.json`: Quản lý các kênh đóng băng 7 ngày.
+  * `download_history.txt`: Cơ sở dữ liệu text lưu tên video đã tải (chống trùng lặp).
+  * `last_index.txt`: Vị trí kênh xử lý gần nhất.
+- Cookie xác thực:
+  * `douyin_cookie.txt` / `douyin_cookies.json`: Cookie tài khoản Douyin.
+- Cơ sở dữ liệu:
+  * `douyin_users.db`: SQLite database lưu trữ thông tin profile Douyin.
+
+================================================================================
+7. ĐỀ XUẤT NÂNG CẤP & LỘ TRÌNH PHÁT TRIỂN (FOUNDATION ROADMAP)
+================================================================================
+Từ nền tảng 2 module cốt lõi vững chắc này, các bước phát triển tiếp theo bao gồm:
+
+1. Tích hợp cấu hình tập trung (`config.yaml`):
+   - Đưa toàn bộ tham số (FPS, Zoom, Tỉ lệ màu, Thư mục, Ngưỡng Cooldown) vào 1 file cấu hình trực quan.
+
+2. Nâng cấp bộ mặt nạ AI đa dạng (Dynamic Sticker Pool):
+   - Cho phép chọn ngẫu nhiên nhiều mẫu mặt nạ/kính mắt theo góc nghiêng của đầu (Head Pitch/Yaw/Roll).
+
+3. Tự động hóa lồng tiếng & Phụ đề (AI Subtitle & Dubbing):
+   - Nhận diện giọng nói gốc bằng Whisper AI $\rightarrow$ Dịch sang tiếng Việt $\rightarrow$ Lồng tiếng tự động qua Edge-TTS / Kokoro $\rightarrow$ Tạo chữ chạy động trên video.
+
+4. Tối ưu hóa GPU Acceleration:
+   - Tận dụng CUDA (NVIDIA NVENC) hoặc Apple Silicon VideoToolbox để tăng tốc độ render video lên gấp 5-10 lần.
+================================================================================
