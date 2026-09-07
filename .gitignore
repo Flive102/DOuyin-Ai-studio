@@ -42,6 +42,8 @@ last_index.txt
 !1_Input_Raw/.gitkeep
 TikTok_Output/*
 !TikTok_Output/.gitkeep
+_processed_backup/*
+!_processed_backup/.gitkeep
 test_results/*.mp4
 
 # Operating System Metadata

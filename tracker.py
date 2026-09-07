@@ -1,5 +1,7 @@
 import os
 import sys
+import time
+import shutil
 import cv2
 import subprocess
 import glob
@@ -158,17 +160,20 @@ def process_video(video_file):
         return
 
     # 🔍 PHA 5: AI VIDEO QUALITY GATE (KIỂM ĐỊNH ĐỘ NÉT, ÁNH SÁNG, TỈ LỆ NGƯỜI)
-    q_decision, q_score, q_details = quality_gate.evaluate(video_file)
-    if q_decision != 'PASS':
-        print(f"   ⛔ [Pha 5] Video không đạt chuẩn AI Quality Gate ({q_score:.1f}/100): {q_details.get('reasons', [])}. Bỏ qua!")
-        return
+    q_res = quality_gate.evaluate(video_file)
+    if not q_res['pass']:
+        print(f"   ⛔ [Pha 5] Video không đạt chuẩn AI Quality Gate ({q_res['score']:.1f}/100): {q_res.get('reasons', [])}. Bỏ qua!")
+        return None
+    q_score = q_res['score']
+    q_details = q_res.get('details', {})
     print(f"   ✅ [Pha 5] AI Quality Gate: PASS (Điểm: {q_score:.1f}/100)")
 
     # 🎵 PHA 7: AUDIO BEAT-SYNC DSP ANALYSIS
     audio_data, sr = beat_sync_engine.extract_audio_from_video(video_file)
     audio_beats = beat_sync_engine.analyze_audio_beats(audio_data, sr=sr)
     bpm = audio_beats.get('bpm', 120.0)
-    print(f"   🎵 [Pha 7] Phân tích âm thanh STFT: {bpm:.1f} BPM ({audio_beats.get('onset_count', 0)} onsets)")
+    onset_count = len(audio_beats.get('onset_times', []))
+    print(f"   🎵 [Pha 7] Phân tích âm thanh STFT: {bpm:.1f} BPM ({onset_count} onsets)")
 
     video_file = validate_and_repair(video_file)
     if video_file is None: return
@@ -193,19 +198,27 @@ def process_video(video_file):
     base_name = os.path.basename(video_file)
     temp_file = os.path.join(INPUT_DIR, f"temp_{base_name}")
     
+    # Xác định kích thước canvas xuất ra chuẩn TikTok (9:16)
+    is_landscape = w > h
+    if is_landscape:
+        # Tự động chuyển đổi video ngang (16:9) sang dọc (9:16) chuẩn TikTok
+        out_w, out_h = 1080, 1920
+    else:
+        out_w, out_h = w, h
+    
     # Dùng mp4v cho bước trung gian
-    out = cv2.VideoWriter(temp_file, cv2.VideoWriter_fourcc(*'mp4v'), TARGET_FPS, (w, h))
+    out = cv2.VideoWriter(temp_file, cv2.VideoWriter_fourcc(*'mp4v'), TARGET_FPS, (out_w, out_h))
 
     # TẠO MA TRẬN VIGNETTE
-    X_kernel = cv2.getGaussianKernel(w, w/1.5)
-    Y_kernel = cv2.getGaussianKernel(h, h/1.5)
+    X_kernel = cv2.getGaussianKernel(out_w, out_w / 1.5)
+    Y_kernel = cv2.getGaussianKernel(out_h, out_h / 1.5)
     vignette_mask = np.dot(Y_kernel, X_kernel.T)
     vignette_mask = vignette_mask / vignette_mask.max()
     vignette_mask = np.dstack([vignette_mask]*3) 
 
     cover_img = None
     if cover_img_global is not None:
-        cover_img = cv2.resize(cover_img_global, (w, h))
+        cover_img = cv2.resize(cover_img_global, (out_w, out_h))
 
     # ✨ KHÔI PHỤC: CLAHE — Tăng độ nét sâu vào chi tiết
     clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
@@ -223,11 +236,11 @@ def process_video(video_file):
     wm_scale = 0.8
     wm_thickness = 2
     wm_size = cv2.getTextSize(wm_text, wm_font, wm_scale, wm_thickness)[0]
-    wm_x = w - wm_size[0] - 20
-    wm_y = h - 30
+    wm_x = out_w - wm_size[0] - 20
+    wm_y = out_h - 30
 
     # Pre-resize logo frames
-    logo_lw = int(w * 0.40)
+    logo_lw = int(out_w * 0.40)
     logo_frames_ready = []
     for _lf in logo_frames:
         _lh = int((logo_lw / _lf.shape[1]) * _lf.shape[0])
@@ -403,7 +416,7 @@ def process_video(video_file):
 
         # 🔥 ĐỘT PHÁ 2 (PHA 2): CINEMATIC AUTO-DIRECTOR (SMART CAMERA & 4D KALMAN FILTER)
         crop_rect = smart_camera_director.get_crop_rect(w, h, frame_idx=in_frame_count, target_fps=TARGET_FPS)
-        img = smart_camera_director.apply(img, crop_rect=crop_rect, target_size=(w, h), interpolation=cv2.INTER_LANCZOS4) 
+        img = smart_camera_director.apply(img, crop_rect=crop_rect, target_size=(out_w, out_h), interpolation=cv2.INTER_LANCZOS4) 
 
         # ✨ NÂNG CẤP: Unsharp mask (Nét sâu)
         blurred_for_sharp = cv2.GaussianBlur(img, (0, 0), 1.5)
@@ -415,12 +428,12 @@ def process_video(video_file):
         # LÀM MỜ BỐI CẢNH (FAKE CANVAS)
         bg_blur = cv2.GaussianBlur(img, (45, 45), 0)
         scale_factor = 0.90
-        fg_w, fg_h = int(w * scale_factor), int(h * scale_factor)
+        fg_w, fg_h = int(out_w * scale_factor), int(out_h * scale_factor)
         # Foreground vẫn giữ LANCZOS4 cho nét
         fg_img = cv2.resize(img, (fg_w, fg_h), interpolation=cv2.INTER_LANCZOS4)
         
-        y_offset = (h - fg_h) // 2
-        x_offset = (w - fg_w) // 2
+        y_offset = (out_h - fg_h) // 2
+        x_offset = (out_w - fg_w) // 2
         bg_blur[y_offset:y_offset+fg_h, x_offset:x_offset+fg_w] = fg_img
         img = bg_blur
 
@@ -452,14 +465,26 @@ def process_video(video_file):
         img = cv2.addWeighted(text_overlay, 0.3, img, 0.7, 0)
 
         # Noise cực nhẹ để tránh bể hình khi nén
-        noise = np.random.randint(0, 2, (h, w, 3), dtype=np.uint8)
+        noise = np.random.randint(0, 2, (out_h, out_w, 3), dtype=np.uint8)
         img = cv2.add(img, noise)
 
         # ⚡ PHA 6: AI POSE-TRIGGERED VISUAL EFFECTS (KỸ XẢO TỰ ĐỘNG THEO ĐỈNH VŨ ĐẠO)
+        if is_landscape and crop_rect is not None:
+            cx1, cy1, cx2, cy2 = crop_rect
+            cw_crop = max(1, cx2 - cx1)
+            ch_crop = max(1, cy2 - cy1)
+            fx_cx = int((s_cx - cx1) / cw_crop * out_w)
+            fx_cy = int((s_cy - cy1) / ch_crop * out_h)
+        else:
+            fx_cx = int(s_cx)
+            fx_cy = int(s_cy)
+        fx_cx = max(0, min(out_w - 1, fx_cx))
+        fx_cy = max(0, min(out_h - 1, fx_cy))
+
         img, fx_meta = pose_fx_engine.process_frame(
             img,
             keypoints=_yolo_kpts,
-            center_pt=(int(s_cx), int(s_cy)),
+            center_pt=(fx_cx, fx_cy),
             auto_trigger=True
         )
 
@@ -487,31 +512,70 @@ def process_video(video_file):
     random_name = os.urandom(4).hex()
     final_output = os.path.join(OUTPUT_DIR, f"FINAL_{random_name}.mp4")
 
-    # Ép chất lượng cao: noise nhẹ, unsharp mạnh, saturation nhẹ
-    if w > h:
-        vf_filter = f"crop={w}:{h}:0:0,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,noise=alls=1:allf=t+u,eq=gamma=1.05:saturation=1.1,unsharp=3:3:0.7"
-    else:
-        vf_filter = f"crop={w}:{h}:0:0,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,noise=alls=1:allf=t+u,eq=gamma=1.05:saturation=1.1,unsharp=3:3:0.7"
+    # Ép chất lượng cao: xuất chuẩn 1080x1920 dọc cho TikTok
+    vf_filter = f"crop={out_w}:{out_h}:0:0,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,noise=alls=1:allf=t+u,eq=gamma=1.05:saturation=1.1,unsharp=3:3:0.7"
 
-    ffmpeg_cmd = [
-        'ffmpeg', '-y', '-i', temp_file, 
-        '-filter_complex', f'[0:v]{vf_filter}[outv]',
-        '-map', '[outv]', '-an',
-        '-map_metadata', '-1', 
-        '-metadata', 'make=Apple', 
-        '-metadata', 'model=iPhone 14 Pro Max', 
-        '-metadata', 'software=17.0', 
-        '-metadata', 'creation_time=now',
-        '-r', '38', 
-        '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', 
-        final_output  
-    ]
+    # Kiểm tra sự hiện diện của Audio Stream trong video gốc
+    has_audio = False
+    try:
+        probe_a = subprocess.run(
+            ['ffprobe', '-v', 'error', '-select_streams', 'a:0',
+             '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', video_file],
+            capture_output=True, text=True
+        )
+        if probe_a.returncode == 0 and 'audio' in probe_a.stdout.lower():
+            has_audio = True
+    except Exception:
+        has_audio = False
+
+    # Tính toán tỷ lệ co giãn audio theo speed ramping
+    orig_duration = in_frame_count / max(1.0, original_fps)
+    temp_cap = cv2.VideoCapture(temp_file)
+    temp_frame_count = temp_cap.get(cv2.CAP_PROP_FRAME_COUNT)
+    temp_cap.release()
+    temp_duration = temp_frame_count / float(TARGET_FPS) if TARGET_FPS > 0 else orig_duration
+    tempo_factor = (orig_duration / max(0.1, temp_duration)) if temp_duration > 0 else 0.85
+    tempo_factor = float(np.clip(tempo_factor, 0.5, 2.0))
+
+    if has_audio:
+        ffmpeg_cmd = [
+            'ffmpeg', '-y', '-i', temp_file, '-i', video_file,
+            '-filter_complex', f'[0:v]{vf_filter}[outv];[1:a]atempo={tempo_factor:.4f},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[outa]',
+            '-map', '[outv]', '-map', '[outa]',
+            '-map_metadata', '-1', 
+            '-metadata', 'make=Apple', 
+            '-metadata', 'model=iPhone 14 Pro Max', 
+            '-metadata', 'software=17.0', 
+            '-metadata', 'creation_time=now',
+            '-r', str(TARGET_FPS), 
+            '-c:v', 'libx264', '-crf', '17', '-preset', 'medium',
+            '-c:a', 'aac', '-b:a', '192k',
+            '-shortest',
+            final_output  
+        ]
+    else:
+        ffmpeg_cmd = [
+            'ffmpeg', '-y', '-i', temp_file, 
+            '-filter_complex', f'[0:v]{vf_filter}[outv]',
+            '-map', '[outv]', '-an',
+            '-map_metadata', '-1', 
+            '-metadata', 'make=Apple', 
+            '-metadata', 'model=iPhone 14 Pro Max', 
+            '-metadata', 'software=17.0', 
+            '-metadata', 'creation_time=now',
+            '-r', str(TARGET_FPS), 
+            '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', 
+            final_output  
+        ]
         
     subprocess.run(ffmpeg_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     
     if os.path.exists(final_output):
-        os.remove(temp_file)
-        os.remove(video_file)
+        if os.path.exists(temp_file):
+            try:
+                os.remove(temp_file)
+            except Exception:
+                pass
         print(f"✅ Xong trọn gói! Video siêu nét đã sẵn sàng: {final_output}")
 
         # 📸 PHA 3: TỰ ĐỘNG TRÍCH XUẤT THUMBNAIL CHẤT LƯỢNG CAO (AI BEST-FRAME)
@@ -526,41 +590,42 @@ def process_video(video_file):
         vid_id = feature_store.register_video(final_output)
 
         # Lưu telemetry kiểm định chất lượng (Pha 5)
-        feature_store.save_quality_telemetry(vid_id, {
-            'quality_gate_passed': 1,
-            'quality_score': q_score,
-            'sharpness_laplacian': q_details.get('sharpness', 0.0),
-            'brightness_mean': q_details.get('brightness', 0.0),
-            'contrast_std': q_details.get('contrast', 0.0),
-            'person_coverage_ratio': q_details.get('person_ratio', 0.0),
-            'pose_completeness_ratio': q_details.get('pose_completeness', 0.0),
-            'openvino_acceleration_used': 1 if yolo_telemetry.get('engine') == 'openvino' else 0,
-            'avg_inference_fps': yolo_telemetry.get('avg_fps', 30.0),
-            'total_inference_time_ms': 0.0
-        })
+        openvino_used = 1 if 'openvino' in str(yolo_telemetry.get('active_engine', yolo_telemetry.get('engine', ''))).lower() else 0
+        q_telemetry = dict(q_res)
+        reasons_list = list(q_telemetry.get('reasons', []))
+        reasons_list.append(f"openvino_acceleration_used={openvino_used}")
+        q_telemetry['reasons'] = reasons_list
+        feature_store.save_quality_telemetry(vid_id, q_telemetry)
 
         # Ghép nối đa phương thức & lưu multimodal features (Pha 7)
-        sync_result = beat_sync_engine.align_audio_visual_events(
-            audio_onsets=audio_beats.get('onsets', []),
+        beat_times = audio_beats.get('beat_times', [])
+        onset_times = audio_beats.get('onset_times', [])
+        hook_start, hook_end, hook_energy = beat_sync_engine.extract_viral_hook_window(
+            audio_onsets=onset_times,
             pose_peaks=[],
-            video_fps=TARGET_FPS,
-            total_frames=total_frames
+            total_duration=orig_duration,
+            window_sec=3.0
+        )
+        sync_result = beat_sync_engine.align_multimodal_beats_and_poses(
+            beat_times=beat_times,
+            pose_peak_times=[],
+            duration=orig_duration
         )
         virality_score = beat_sync_engine.calculate_virality_score(
             quality_score=q_score,
             sync_ratio=sync_result.get('sync_ratio', 0.8),
-            hook_energy=sync_result.get('hook_energy', 15.0),
+            hook_energy=hook_energy,
             bpm=bpm
         )
 
         feature_store.save_multimodal_features(vid_id, {
             'bpm': bpm,
-            'onset_count': audio_beats.get('onset_count', 0),
-            'dance_peaks_count': len(sync_result.get('synced_events', [])),
+            'onset_count': len(onset_times),
+            'dance_peaks_count': len(sync_result.get('matched_events', [])),
             'virality_score': virality_score,
-            'hook_start_sec': sync_result.get('hook_window', (0.0, 3.0))[0],
-            'hook_end_sec': sync_result.get('hook_window', (0.0, 3.0))[1],
-            'hook_energy': sync_result.get('hook_energy', 0.0),
+            'hook_start_sec': hook_start,
+            'hook_end_sec': hook_end,
+            'hook_energy': hook_energy,
             'dominant_fx': pose_fx_engine.default_fx_mode,
             'best_thumb_idx': best_t_idx if best_thumb_frame is not None else 0,
             'beat_sync_ratio': sync_result.get('sync_ratio', 0.8)
@@ -568,6 +633,16 @@ def process_video(video_file):
 
         print(f"   💾 [Pha 7] Đã đồng bộ hóa vào SQLite Video Feature Store (ID: {vid_id[:8]})")
         print(f"   🔥 [Pha 7] AI Virality Retention Score: {virality_score:.1f} / 100 🌟")
+
+        # 📦 PHA 2-4: Sao lưu video gốc vào _processed_backup/ thay vì xóa vĩnh viễn
+        backup_dir = '_processed_backup'
+        os.makedirs(backup_dir, exist_ok=True)
+        try:
+            shutil.move(video_file, os.path.join(backup_dir, f"{int(time.time())}_{os.path.basename(video_file)}"))
+        except Exception:
+            pass
+
+        return final_output
 
 # --- 3. CHẠY SCRIPT ---
 def main():

@@ -295,12 +295,12 @@ class VideoFeatureStore:
     def save_quality_telemetry(self, video_id: str, quality_dict: Dict[str, Any]) -> None:
         """Lưu toàn bộ báo cáo phân tích AI Quality Gate (Pha 5) vào cơ sở dữ liệu."""
         details = quality_dict.get('details', {})
-        sharpness = float(details.get('sharpness', 0.0))
-        brightness = float(details.get('brightness', 0.0))
+        sharpness = float(details.get('sharpness', details.get('sharpness_score', details.get('sharpness_val', 0.0))))
+        brightness = float(details.get('brightness', details.get('brightness_score', details.get('brightness_val', 0.0))))
         person_ratio = float(details.get('person_ratio', 0.0))
-        motion_level = float(details.get('motion_level', 0.0))
-        duration = float(details.get('duration', 0.0))
-        duration_score = min(15.0, (duration / 15.0) * 15.0) if duration >= 5.0 else 0.0
+        motion_level = float(details.get('motion_level', details.get('motion_score', details.get('motion_diff', 0.0))))
+        duration = float(details.get('duration', details.get('duration_sec', 0.0)))
+        duration_score = float(details.get('duration_score', min(15.0, (duration / 15.0) * 15.0) if duration >= 5.0 else 0.0))
         total_score = float(quality_dict.get('score', 0.0))
         pass_dec = 1 if quality_dict.get('pass', False) else 0
         reasons_json = json.dumps(quality_dict.get('reasons', []), ensure_ascii=False)

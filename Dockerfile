@@ -35,7 +35,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY . /app
 
 # Tạo thư mục dữ liệu và phân quyền
-RUN mkdir -p 1_Input_Raw 2_Output_Finished 3_Processed_Raw test_results configs models
+RUN mkdir -p 1_Input_Raw TikTok_Output _processed_backup test_results configs models
 
 # Mở cổng Streamlit Web UI
 EXPOSE 8501

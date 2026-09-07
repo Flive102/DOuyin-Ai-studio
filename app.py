@@ -192,7 +192,7 @@ def main():
     with col_m1:
         st.metric("📁 Total Videos", f"{overall_stats.get('total_videos_registered', 0)} vids")
     with col_m2:
-        st.metric("✅ Quality Pass Rate", f"{overall_stats.get('pass_rate_percent', 100.0):.1f}%")
+        st.metric("✅ Quality Pass Rate", f"{overall_stats.get('pass_rate_pct', 100.0):.1f}%")
     with col_m3:
         st.metric("🏆 Avg Quality Score", f"{overall_stats.get('avg_quality_score', 95.0):.1f}/100")
     with col_m4:
@@ -251,16 +251,23 @@ def main():
                 
             with col_v2:
                 st.markdown("#### 🌟 **AI Mastered Output (Thành phẩm có HUD)**")
-                # Tìm video thành phẩm tương ứng
-                mastered_candidate = "test_results/test_phase7_multimodal_output.mp4"
-                if os.path.exists(mastered_candidate):
+                # Tìm video thành phẩm tương ứng (ưu tiên video vừa render trong session)
+                mastered_candidate = st.session_state.get("last_processed_video", None)
+                if not mastered_candidate or not os.path.exists(mastered_candidate):
+                    tiktok_outputs = sorted(glob.glob("TikTok_Output/*.mp4"), key=lambda x: os.path.getmtime(x), reverse=True)
+                    if tiktok_outputs:
+                        mastered_candidate = tiktok_outputs[0]
+                    elif os.path.exists("test_results/test_phase7_multimodal_output.mp4"):
+                        mastered_candidate = "test_results/test_phase7_multimodal_output.mp4"
+
+                if mastered_candidate and os.path.exists(mastered_candidate):
                     st.video(mastered_candidate)
                     
                     with open(mastered_candidate, "rb") as f:
                         st.download_button(
                             label="📥 Tải Video Mastered HD (MP4)",
                             data=f,
-                            file_name="douyin_ai_mastered_video.mp4",
+                            file_name=os.path.basename(mastered_candidate),
                             mime="video/mp4",
                             use_container_width=True
                         )
@@ -268,16 +275,16 @@ def main():
                     st.info("Chưa có video thành phẩm. Bấm nút 'Process Video' để render ngay!")
 
             if btn_process:
-                progress_bar = st.progress(0, text="🔍 [Pha 5] Đang kiểm định chất lượng video (AI Quality Gate)...")
-                time.sleep(0.3)
-                progress_bar.progress(25, text="🎵 [Pha 7] Đang phân tích phổ âm thanh STFT & tính toán BPM...")
-                time.sleep(0.4)
-                progress_bar.progress(50, text="💃 [Pha 6] Đang phân tích động lực học vũ đạo & phát hiện đỉnh năng lượng...")
-                time.sleep(0.4)
-                progress_bar.progress(75, text="⚡ [Pha 7] Đang ghép nối đa phương thức & tạo đường cong Speed Ramping...")
-                time.sleep(0.3)
-                progress_bar.progress(100, text="✅ Hoàn tất! Video đã được đồng bộ vào Video Feature Store!")
-                st.success("🎉 Xử lý video thành công! Điểm Virality Score: **99.0 / 100 (S-TIER)** 🌟")
+                with st.spinner("⚡ Đang xử lý video qua Full 7-Phase AI Pipeline..."):
+                    from tracker import process_video
+                    rendered_file = process_video(selected_video_path)
+                    if rendered_file and os.path.exists(rendered_file):
+                        st.session_state["last_processed_video"] = rendered_file
+                        st.success(f"🎉 Xử lý video thành công! Đã lưu: **{os.path.basename(rendered_file)}**")
+                        st.rerun()
+                    else:
+                        st.error("❌ Xử lý video thất bại hoặc bị loại bởi AI Quality Gate / Kiểm tra trùng lặp.")
+
 
     # --------------------------------------------------------------------------
     # TAB 2: MULTIMODAL BEAT & KINEMATICS WAVEFORM VISUALIZER

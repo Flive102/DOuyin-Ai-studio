@@ -359,6 +359,33 @@ class VideoQualityGate:
         if person_reason:
             reasons.append(person_reason)
 
+        # ⛔ HARD GATE: Nhân vật phải hiện diện và đạt diện tích tối thiểu (person_ratio >= min_person_ratio, mặc định 0.05)
+        # Nếu không có người hoặc người quá nhỏ (< 5%), lập tức Hard-Reject trước khi tính motion/duration
+        if not has_person or person_ratio < self.min_person_ratio:
+            fail_reason = "Không phát hiện người trong khung hình" if not has_person else f"Nhân vật quá nhỏ ({person_ratio * 100:.1f}% < {self.min_person_ratio * 100:.1f}% khung hình)"
+            reasons_list = [fail_reason]
+            eval_time = (time.perf_counter() - t0) * 1000
+            return {
+                'pass': False,
+                'score': 0.0,
+                'reasons': reasons_list,
+                'details': {
+                    'sharpness_score': sharp_score,
+                    'sharpness_val': avg_sharp,
+                    'brightness_score': bright_score,
+                    'brightness_val': avg_bright,
+                    'person_score': person_score,
+                    'has_person': has_person,
+                    'person_ratio': person_ratio,
+                    'motion_score': 0.0,
+                    'motion_diff': 0.0,
+                    'duration_score': 0.0,
+                    'duration_sec': round(meta.get('duration', 0.0), 1)
+                },
+                'meta': meta,
+                'eval_time_ms': round(eval_time, 2)
+            }
+
         # 4. Đo chuyển động
         motion_score, motion_diff, motion_reason = self.evaluate_motion(frames)
         if motion_reason:
@@ -376,13 +403,14 @@ class VideoQualityGate:
 
         # Điều kiện ĐẠT (PASS):
         # 1. Tổng điểm >= pass_threshold (mặc định 60.0)
-        # 2. BẮT BUỘC phải có người (has_person == True)
+        # 2. BẮT BUỘC phải có người VÀ đạt tỷ lệ diện tích tối thiểu (has_person == True and person_ratio >= min_person_ratio)
         # 3. Không bị liệt vào danh sách ảnh tĩnh chết (motion_score > 0)
         # 4. Thời lượng hợp lệ: [min_duration_sec, max_duration_sec] (5s <= duration <= 20s)
         # 5. Số lý do lỗi không quá 1
         is_passed = (
             total_score >= self.pass_threshold and
             has_person and
+            person_ratio >= self.min_person_ratio and
             motion_score > 0 and
             (self.min_duration_sec <= duration_sec <= self.max_duration_sec) and
             len(reasons) <= 1

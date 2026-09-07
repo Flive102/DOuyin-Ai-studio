@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # Dịch vụ 1: Streamlit Interactive Web AI Studio (Port 8501)
   web-studio:
@@ -11,7 +9,8 @@ services:
       - "8501:8501"
     volumes:
       - ./1_Input_Raw:/app/1_Input_Raw
-      - ./2_Output_Finished:/app/2_Output_Finished
+      - ./TikTok_Output:/app/TikTok_Output
+      - ./_processed_backup:/app/_processed_backup
       - ./pipeline_intelligence.db:/app/pipeline_intelligence.db
       - ./configs:/app/configs
     environment:
@@ -27,7 +26,7 @@ services:
     container_name: douyin_ai_pipeline_worker
     volumes:
       - ./1_Input_Raw:/app/1_Input_Raw
-      - ./2_Output_Finished:/app/2_Output_Finished
+      - ./TikTok_Output:/app/TikTok_Output
       - ./pipeline_intelligence.db:/app/pipeline_intelligence.db
       - ./configs:/app/configs
     command: ["python", "tracker.py"]

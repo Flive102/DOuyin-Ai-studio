@@ -129,3 +129,11 @@ encoding:
   audio_codec: "aac"
   audio_bitrate: "192k"
   metadata_device: "Apple iPhone 14 Pro Max"
+
+# ------------------------------------------------------------------------------
+# 10. STORAGE & DIRECTORY CONFIGURATION
+# ------------------------------------------------------------------------------
+storage:
+  input_dir: "1_Input_Raw"
+  output_dir: "TikTok_Output"
+  backup_dir: "_processed_backup"

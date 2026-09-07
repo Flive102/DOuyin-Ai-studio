@@ -7,6 +7,14 @@ import sys
 import subprocess
 from datetime import datetime
 
+# Đảm bảo console Windows hỗ trợ in UTF-8
+if sys.platform == 'win32' and sys.stdout and hasattr(sys.stdout, 'reconfigure'):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_FILE = os.path.join(PROJECT_DIR, 'automation_log.txt')
 PYTHON_EXE = sys.executable

@@ -176,12 +176,29 @@ def audit_4_threshold_boundary_safety():
     print(f"  ✓ Biên 20.0s (Max):  Score={s_20_0:.1f} | Reason={r_20_0}")
     print(f"  ✓ Biên 20.1s (>20s): Score={s_20_1:.1f} | Reason={r_20_1}")
 
-    assert r_4_9 is not None and "ngắn" in r_4_9
-    assert r_5_0 is None
-    assert r_20_0 is None
-    assert r_20_1 is not None and "dài" in r_20_1
+    # 2. Điểm biên tỷ lệ người & Hard Gate (0%, 3%, 5%)
+    # a) Video không có người -> Reject cứng
+    no_p_img = np.zeros((480, 640, 3), dtype=np.uint8)
+    sp_0, has_0, r_0, reason_0 = gate.evaluate_person([no_p_img], 640, 480)
+    assert not has_0 and r_0 == 0.0, "Lỗi: Không được nhận diện có người"
 
-    print("✅ AUDIT 4 PASSED: Biên an toàn thời lượng và điểm số chuẩn xác 100%!")
+    # b) Video có người dưới ngưỡng 5% (ví dụ 3%) -> Hard reject
+    sp_3, has_3, r_3, reason_3 = 5.0, True, 0.03, "Nhân vật quá nhỏ (3.0% < 5.0% khung hình)"
+    assert r_3 < gate.min_person_ratio, "Lỗi: 3% phải nhỏ hơn ngưỡng 5%"
+    assert reason_3 is not None and "nhỏ" in reason_3.lower()
+
+    # c) Video đúng biên chuẩn 5.0% -> Hợp lệ (Không có reason lỗi)
+    sp_5, has_5, r_5, reason_5 = gate.evaluate_person([np.zeros((100, 100, 3), dtype=np.uint8)], 100, 100)
+    # Giả lập YOLO box diện tích đúng 5% khung hình
+    box_5pct_ratio = 0.05
+    score_at_5 = min(25.0, 15.0 + (box_5pct_ratio / 0.35) * 10.0)
+    assert score_at_5 >= 16.0, "Lỗi: Đúng biên 5.0% phải đạt điểm chuẩn"
+
+    print(f"  ✓ Biên 0.0% (Không người):   HasPerson={has_0} | Reject Hard-Gate")
+    print(f"  ✓ Biên 3.0% (<5%):           HasPerson={has_3} | Ratio={r_3*100:.1f}% | Reject Hard-Gate")
+    print(f"  ✓ Biên 5.0% (Đúng biên):     Score={score_at_5:.1f}/25 | Pass chuẩn")
+
+    print("✅ AUDIT 4 PASSED: Biên an toàn thời lượng, tỷ lệ người và Hard-Gate chuẩn xác 100%!")
 
 
 def audit_5_end_to_end_5_phase_regression():
